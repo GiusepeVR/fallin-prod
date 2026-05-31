@@ -1,0 +1,119 @@
+/* Fallin styles — see /index.html and /README.md. */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; font-family: 'Bebas Neue', cursive; }
+  #c { display: block; width: 100vw; height: 100vh; }
+  #hud {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 10;
+  }
+  #hud-top {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 16px 20px;
+  }
+  .hud-box {
+    background: #000; color: #fff; border: 3px solid #fff;
+    padding: 4px 14px; font-size: 22px; letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  #banner {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: #000; color: #fff; border: 5px solid #fff;
+    padding: 20px 40px; font-size: 48px; letter-spacing: 4px;
+    text-align: center; z-index: 20; display: none;
+    pointer-events: auto; cursor: pointer;
+  }
+  #banner .banner-sub {
+    font-size: 18px; letter-spacing: 2px; margin-top: 8px;
+    color: #aaa;
+  }
+  #gyro-btn {
+    position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%);
+    background: #000; color: #fff; border: 4px solid #fff;
+    padding: 14px 36px; font-family: 'Bebas Neue', cursive;
+    font-size: 28px; letter-spacing: 3px; cursor: pointer;
+    z-index: 30; display: none;
+  }
+  #start-screen {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: #000; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 50;
+  }
+  #start-screen h1 {
+    font-size: 96px; letter-spacing: 8px; color: #fff;
+    text-shadow: 6px 6px 0 #ff0066;
+  }
+  #start-screen p {
+    font-size: 22px; color: #aaa; margin: 10px 0 40px;
+    letter-spacing: 2px;
+  }
+  #start-btn {
+    background: #ff0066; color: #fff; border: 4px solid #fff;
+    padding: 16px 48px; font-family: 'Bebas Neue', cursive;
+    font-size: 32px; letter-spacing: 4px; cursor: pointer;
+  }
+  #start-btn:active { background: #cc0044; }
+
+  /* Virtual joystick */
+  #joystick-zone {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    width: 160px; height: 160px; z-index: 25; display: none;
+    pointer-events: auto; touch-action: none;
+  }
+  #joystick-base {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    border: 3px solid rgba(255,255,255,0.4);
+    border-radius: 50%; background: rgba(0,0,0,0.25);
+  }
+  #joystick-knob {
+    position: absolute; width: 56px; height: 56px;
+    border: 3px solid #fff; border-radius: 50%;
+    background: rgba(255,255,255,0.35);
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  /* Level transition blur overlay */
+  #blur-overlay {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0); z-index: 15;
+    pointer-events: none; opacity: 0;
+    backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px);
+    transition: backdrop-filter 0.5s ease, -webkit-backdrop-filter 0.5s ease,
+                background 0.5s ease, opacity 0.1s ease;
+  }
+  #blur-overlay.active {
+    opacity: 1;
+    background: rgba(0,0,0,0.3);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  #https-warn {
+    position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%);
+    background: #ff0066; color: #fff; padding: 8px 18px;
+    font-family: 'Bebas Neue', cursive; font-size: 16px;
+    letter-spacing: 1px; z-index: 40; display: none;
+    border-radius: 4px; text-align: center; max-width: 90vw;
+  }
+  #best-score {
+    font-size: 20px; color: #fff; letter-spacing: 3px;
+    margin-bottom: 16px; opacity: 0.85;
+  }
+  #best-score .label { color: #aaa; }
+  #auth-row {
+    margin-top: 28px; display: flex; flex-direction: column;
+    align-items: center; gap: 6px;
+  }
+  #signin-btn {
+    background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.4);
+    padding: 8px 20px; font-family: 'Bebas Neue', cursive;
+    font-size: 16px; letter-spacing: 2px; cursor: pointer;
+    border-radius: 2px;
+  }
+  #signin-btn:hover { border-color: #fff; }
+  #signin-btn:disabled { opacity: 0.5; cursor: default; }
+  #auth-note { font-size: 12px; color: #777; letter-spacing: 1px; }
+  #auth-status {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.55); color: #fff; padding: 4px 10px;
+    font-family: 'Bebas Neue', cursive; font-size: 13px;
+    letter-spacing: 1px; z-index: 35; display: none;
+    border: 1px solid rgba(255,255,255,0.25); border-radius: 2px;
+  }
