@@ -100,6 +100,31 @@
     letter-spacing: 1px; z-index: 40; display: none;
     border-radius: 4px; text-align: center; max-width: 90vw;
   }
+  #best-score {
+    font-size: 20px; color: #fff; letter-spacing: 3px;
+    margin-bottom: 16px; opacity: 0.85;
+  }
+  #best-score .label { color: #aaa; }
+  #auth-row {
+    margin-top: 28px; display: flex; flex-direction: column;
+    align-items: center; gap: 6px;
+  }
+  #signin-btn {
+    background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.4);
+    padding: 8px 20px; font-family: 'Bebas Neue', cursive;
+    font-size: 16px; letter-spacing: 2px; cursor: pointer;
+    border-radius: 2px;
+  }
+  #signin-btn:hover { border-color: #fff; }
+  #signin-btn:disabled { opacity: 0.5; cursor: default; }
+  #auth-note { font-size: 12px; color: #777; letter-spacing: 1px; }
+  #auth-status {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.55); color: #fff; padding: 4px 10px;
+    font-family: 'Bebas Neue', cursive; font-size: 13px;
+    letter-spacing: 1px; z-index: 35; display: none;
+    border: 1px solid rgba(255,255,255,0.25); border-radius: 2px;
+  }
 </style>
 </head>
 <body>
@@ -128,13 +153,33 @@
 
 <div id="https-warn">TILT REQUIRES HTTPS — USING JOYSTICK INSTEAD</div>
 
+<div id="auth-status"></div>
+
 <div id="start-screen">
   <h1>FALLIN</h1>
   <p>TILT TO ROLL — REACH THE EXIT</p>
-  <button id="start-btn" id="start-btn">PLAY</button>
+  <div id="best-score"><span class="label">BEST</span> <span id="best-score-value">0</span></div>
+  <button id="start-btn">PLAY</button>
+  <div id="auth-row">
+    <button id="signin-btn" type="button">SIGN IN WITH GOOGLE</button>
+    <div id="auth-note">OPTIONAL — SYNC SCORES ACROSS DEVICES</div>
+  </div>
 </div>
 
 <script>
+// ─── 0. FIREBASE CONFIG (OPTIONAL) ───────────────────────────────────────────
+// Scores save locally by default. To also sync them to Firebase Cloud
+// Firestore behind a voluntary Google sign-in, populate this object (or set
+// window.FALLIN_FIREBASE_CONFIG from an external script before this file
+// loads). When missing, the sign-in button stays disabled and the game
+// falls back to local-only saves with no UX changes.
+window.FALLIN_FIREBASE_CONFIG = window.FALLIN_FIREBASE_CONFIG || {
+  apiKey: '',
+  authDomain: '',
+  projectId: '',
+  appId: '',
+};
+
 // ─── 1. CONFIG ───────────────────────────────────────────────────────────────
 const CONFIG = {
   TILT_FORCE:     110,
@@ -169,7 +214,221 @@ const PALETTES = [
   { bg:'#00cc44', floor:'#00cc44', wall:'#000000', ball:'#ff0066', orb:'#ffe600', exit:'#0033cc' },
 ];
 
-// ─── 2b. PROCEDURAL AUDIO ────────────────────────────────────────────────
+// ─── 2a. SCORE PERSISTENCE (LOCAL FIRST, OPTIONAL FIREBASE SYNC) ─────────
+// Every save writes to localStorage immediately so the game works offline
+// and without auth. If the player voluntarily signs in with Google, any
+// queued runs flush to Firestore and subsequent runs mirror there too.
+const ScoreStore = {
+  BEST_KEY:    'fallin.bestScore.v1',
+  RUNS_KEY:    'fallin.runs.v1',
+  PENDING_KEY: 'fallin.pendingSync.v1',
+  MAX_RUNS:    50,
+
+  _read(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch (e) { return fallback; }
+  },
+  _write(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); }
+    catch (e) { /* quota or disabled storage — silently ignore */ }
+  },
+
+  getBest() {
+    const v = this._read(this.BEST_KEY, 0);
+    return typeof v === 'number' ? v : 0;
+  },
+  getRecentRuns() {
+    const v = this._read(this.RUNS_KEY, []);
+    return Array.isArray(v) ? v : [];
+  },
+  getPending() {
+    const v = this._read(this.PENDING_KEY, []);
+    return Array.isArray(v) ? v : [];
+  },
+
+  saveScore(score, level, orbs) {
+    const entry = {
+      score: score | 0,
+      level: level | 0,
+      orbs:  orbs  | 0,
+      ts:    Date.now(),
+    };
+
+    const best = this.getBest();
+    if (entry.score > best) this._write(this.BEST_KEY, entry.score);
+
+    const runs = this.getRecentRuns();
+    runs.push(entry);
+    while (runs.length > this.MAX_RUNS) runs.shift();
+    this._write(this.RUNS_KEY, runs);
+
+    if (FirebaseSync.isReady()) {
+      FirebaseSync.pushScore(entry).catch(() => this._queuePending(entry));
+    } else if (FirebaseSync.isConfigured()) {
+      this._queuePending(entry);
+    }
+    return entry;
+  },
+
+  _queuePending(entry) {
+    const pending = this.getPending();
+    pending.push(entry);
+    while (pending.length > this.MAX_RUNS) pending.shift();
+    this._write(this.PENDING_KEY, pending);
+  },
+
+  async flushPending() {
+    if (!FirebaseSync.isReady()) return;
+    const pending = this.getPending();
+    if (pending.length === 0) return;
+    const remaining = [];
+    for (const entry of pending) {
+      try { await FirebaseSync.pushScore(entry); }
+      catch (e) { remaining.push(entry); }
+    }
+    if (remaining.length === 0) {
+      try { localStorage.removeItem(this.PENDING_KEY); } catch (e) {}
+    } else {
+      this._write(this.PENDING_KEY, remaining);
+    }
+  },
+};
+
+// ─── 2b. FIREBASE SYNC (LAZY, VOLUNTARY) ─────────────────────────────────
+// The Firebase compat SDK loads only on demand (first sign-in attempt or
+// pending sync at boot) so non-auth users pay zero load cost.
+const FirebaseSync = {
+  VERSION:  '10.7.1',
+  app:      null,
+  auth:     null,
+  db:       null,
+  user:     null,
+  _loading: null,
+
+  isConfigured() {
+    const cfg = window.FALLIN_FIREBASE_CONFIG;
+    return !!(cfg && cfg.apiKey && cfg.projectId && cfg.appId);
+  },
+  isReady() {
+    return this.user !== null && this.db !== null;
+  },
+
+  _loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src; s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('Failed to load ' + src));
+      document.head.appendChild(s);
+    });
+  },
+
+  async load() {
+    if (this.app) return true;
+    if (!this.isConfigured()) return false;
+    if (this._loading) return this._loading;
+
+    this._loading = (async () => {
+      const base = 'https://www.gstatic.com/firebasejs/' + this.VERSION + '/';
+      await this._loadScript(base + 'firebase-app-compat.js');
+      await Promise.all([
+        this._loadScript(base + 'firebase-auth-compat.js'),
+        this._loadScript(base + 'firebase-firestore-compat.js'),
+      ]);
+
+      firebase.initializeApp(window.FALLIN_FIREBASE_CONFIG);
+      this.app  = firebase.app();
+      this.auth = firebase.auth();
+      this.db   = firebase.firestore();
+
+      this.auth.onAuthStateChanged(user => {
+        this.user = user || null;
+        updateAuthUI(this.user);
+        if (this.user) ScoreStore.flushPending();
+      });
+      return true;
+    })();
+
+    try { return await this._loading; }
+    catch (e) {
+      console.warn('[Fallin] Firebase failed to load:', e);
+      this._loading = null;
+      return false;
+    }
+  },
+
+  async signIn() {
+    const ok = await this.load();
+    if (!ok) return false;
+    const provider = new firebase.auth.GoogleAuthProvider();
+    try {
+      await this.auth.signInWithPopup(provider);
+      return true;
+    } catch (e) {
+      console.warn('[Fallin] Sign-in cancelled or failed:', e && e.code);
+      return false;
+    }
+  },
+
+  async signOut() {
+    if (this.auth) {
+      try { await this.auth.signOut(); } catch (e) {}
+    }
+  },
+
+  async pushScore(entry) {
+    if (!this.isReady()) throw new Error('not ready');
+    const serverTs = firebase.firestore.FieldValue.serverTimestamp();
+    await this.db.collection('scores').add({
+      uid:         this.user.uid,
+      displayName: this.user.displayName || null,
+      score:       entry.score,
+      level:       entry.level,
+      orbs:        entry.orbs,
+      clientTs:    entry.ts,
+      createdAt:   serverTs,
+    });
+  },
+};
+
+// ─── 2c. AUTH UI WIRING ──────────────────────────────────────────────────
+function updateBestScoreUI() {
+  const el = document.getElementById('best-score-value');
+  if (el) el.textContent = String(ScoreStore.getBest());
+}
+
+function updateAuthUI(user) {
+  const btn  = document.getElementById('signin-btn');
+  const note = document.getElementById('auth-note');
+  const pill = document.getElementById('auth-status');
+  if (!btn || !note || !pill) return;
+
+  if (!FirebaseSync.isConfigured()) {
+    btn.disabled = true;
+    btn.textContent = 'SIGN-IN UNAVAILABLE';
+    note.textContent = 'FIREBASE NOT CONFIGURED — LOCAL SAVES ONLY';
+    pill.style.display = 'none';
+    return;
+  }
+
+  if (user) {
+    btn.disabled = false;
+    btn.textContent = 'SIGN OUT';
+    const name = (user.displayName || user.email || 'PLAYER').toString();
+    note.textContent = 'SIGNED IN AS ' + name.toUpperCase() + ' — SCORES SYNCING';
+    pill.textContent = 'SYNC ON';
+    pill.style.display = 'block';
+  } else {
+    btn.disabled = false;
+    btn.textContent = 'SIGN IN WITH GOOGLE';
+    note.textContent = 'OPTIONAL — SYNC SCORES ACROSS DEVICES';
+    pill.style.display = 'none';
+  }
+}
+
+// ─── 2d. PROCEDURAL AUDIO ────────────────────────────────────────────────
 let audioCtx = null;
 let musicPlaying = false;
 
@@ -919,6 +1178,8 @@ function scoreLevelComplete() {
   const orbBonus = totalOrbs > 0 ? Math.round((orbsCollected / totalOrbs) * 500) : 0;
   const levelBonus = currentLevel * 100;
   totalScore += timeBonus + orbBonus + levelBonus;
+  ScoreStore.saveScore(totalScore, currentLevel, orbsCollected);
+  updateBestScoreUI();
 }
 
 const blurOverlay = document.getElementById('blur-overlay');
@@ -1120,7 +1381,32 @@ document.getElementById('banner').addEventListener('click', () => {
   }
 });
 
-// ─── 13. START SCREEN ────────────────────────────────────────────────────────
+// ─── 13. START SCREEN + AUTH WIRING ──────────────────────────────────────────
+updateBestScoreUI();
+updateAuthUI(null);
+
+// If a sign-in survived from a prior session and there's queued data, warm up
+// Firebase quietly so background sync can resume without any visible UI.
+if (FirebaseSync.isConfigured() && ScoreStore.getPending().length > 0) {
+  FirebaseSync.load();
+}
+
+document.getElementById('signin-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('signin-btn');
+  if (btn.disabled) return;
+  if (FirebaseSync.user) {
+    btn.disabled = true;
+    await FirebaseSync.signOut();
+    btn.disabled = false;
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'CONNECTING…';
+  const ok = await FirebaseSync.signIn();
+  btn.disabled = false;
+  if (!ok) updateAuthUI(FirebaseSync.user);
+});
+
 document.getElementById('start-btn').addEventListener('click', () => {
   document.getElementById('start-screen').style.display = 'none';
   initAudio();
